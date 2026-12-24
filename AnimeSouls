@@ -1,4 +1,4 @@
--- COOP BOSS AFK (lưu vào thư mục workspace của executor với tên coopboss.txt)
+-- COOP BOSS AFK
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local VIM = game:GetService("VirtualInputManager")
@@ -9,7 +9,6 @@ local plr = Players.LocalPlayer
 local gui = plr:WaitForChild("PlayerGui")
 local env = getgenv and getgenv() or _G
 
-local SCRIPT_FILE = "coopboss.txt"
 local BACK_TIMEOUT = 120 -- giây chờ nút Back, chỉnh theo thời gian một trận
 
 -- Dọn lần chạy trước
@@ -75,6 +74,17 @@ local function press(b)
     VIM:SendMouseButtonEvent(x, y, 0, false, game, 0)
 end
 
+-- Gửi true nên không bao giờ tắt nhầm Auto
+local function enableAuto()
+    local folder = RS:FindFirstChild("Remotes")
+    local r = folder and folder:FindFirstChild("CoopBoss")
+    if r then
+        r:FireServer("auto", true)
+    else
+        warn("Không tìm thấy remote CoopBoss")
+    end
+end
+
 local function cycle(id)
     local function active() return running and runId == id end
     if not remote then return end
@@ -88,7 +98,12 @@ local function cycle(id)
     if not good then warn("ready lỗi:", err) return end
 
     local deadline = os.clock() + BACK_TIMEOUT
+    local nextAuto = os.clock() + 2 -- chờ trận bắt đầu
     while active() and os.clock() < deadline do
+        if os.clock() >= nextAuto then
+            nextAuto = os.clock() + 5
+            enableAuto()
+        end
         local b = findBack()
         if b then
             press(b)
@@ -182,11 +197,11 @@ end
 local queue = queue_on_teleport or (syn and syn.queue_on_teleport)
 if queue and not env.AutoAFK_Queued then
     env.AutoAFK_Queued = true
-    queue(string.format([[
+    queue([[
         repeat task.wait() until game:IsLoaded()
         task.wait(5)
-        loadstring(readfile(%q))()
-    ]], SCRIPT_FILE))
+        loadstring(game:HttpGet("https://raw.githubusercontent.com/KoiDoge113/FishHub/refs/heads/main/AnimeSouls"))()
+    ]])
 end
 
 RF:LoadConfiguration()
