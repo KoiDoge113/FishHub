@@ -1,243 +1,180 @@
--- ============================================================
--- COOP BOSS AFK — Rayfield UI (bản hoàn thiện)
--- ============================================================
-local P   = game:GetService("Players")
-local RS  = game:GetService("ReplicatedStorage")
+-- COOP BOSS AFK (lưu vào thư mục workspace của executor với tên coopboss.lua)
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
 local VIM = game:GetService("VirtualInputManager")
-local VU  = game:GetService("VirtualUser")
-local UIS = game:GetService("UserInputService")
-local GS  = game:GetService("GuiService")
-local HB  = game:GetService("RunService").Heartbeat
+local VU = game:GetService("VirtualUser")
+local GuiService = game:GetService("GuiService")
 
-local plr = P.LocalPlayer
+local plr = Players.LocalPlayer
 local gui = plr:WaitForChild("PlayerGui")
+local env = getgenv and getgenv() or _G
 
--- ===== LOAD RAYFIELD (có URL dự phòng) =====
-local RF
-local urls = {
-    "https://sirius.menu/rayfield",
-    "https://raw.githubusercontent.com/shlexware/Rayfield/main/source.lua",
-    "https://raw.githubusercontent.com/Versaio/Rayfield/main/source.lua",
-    "https://raw.githubusercontent.com/DuckkieUwU/UI-Libraries/main/Rayfield.lua",
-}
-for _, url in ipairs(urls) do
-    local ok, res = pcall(function()
-        return loadstring(game:HttpGet(url))()
-    end)
-    if ok and res then RF = res; print("✔ Rayfield:", url); break end
-    warn("✖ Rayfield fail:", url)
-end
-if not RF then warn("❌ Không tải được Rayfield."); return end
+local SCRIPT_FILE = "coopboss.txt"
+local BACK_TIMEOUT = 120 -- giây chờ nút Back, chỉnh theo thời gian một trận
 
 -- Dọn lần chạy trước
-if getgenv and getgenv().AutoAFK_Stop then
-    pcall(getgenv().AutoAFK_Stop)
-    getgenv().AutoAFK_Stop = nil
-end
+if env.AutoAFK_Stop then pcall(env.AutoAFK_Stop) end
 
--- ===== STATE =====
-local running = false
-local startT, elapsed, nextAFK = 0, 0, 0
+local ok, RF = pcall(function()
+    return loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
+end)
+if not ok or not RF then warn("Không tải được Rayfield:", RF) return end
+
+local alive, running = true, false
+local runId, startT = 0, 0
 local curDiff = "NIGHTMARE"
-local diffs = { "NORMAL", "HARD", "NIGHTMARE", "HELL" }
+local conns = {}
 local remote
 
-local function insetY()
-    local ok, v = pcall(function() return GS:GetGuiInset() end)
-    return (ok and v and v.Y) or 0
-end
-
--- Lấy remote CoopBossCall
 task.spawn(function()
-    local ok, r = pcall(function() return RS:WaitForChild("Remotes", 15) end)
-    if ok and r then
-        local ok2, c = pcall(function() return r:WaitForChild("CoopBossCall", 15) end)
-        if ok2 then remote = c end
-    end
-    if not remote then warn("✖ Không tìm thấy CoopBossCall") end
+    local folder = RS:WaitForChild("Remotes", 30)
+    remote = folder and folder:WaitForChild("CoopBossCall", 30)
+    if not remote then warn("Không tìm thấy CoopBossCall") end
 end)
 
--- ===== WINDOW / TAB =====
-local W = RF:CreateWindow({
-    Name = "Coop Boss AFK",
-    Icon = 0,
-    Theme = "Amethyst",
-    ToggleUIKeybind = "K",
-    ConfigurationSaving = { Enabled = true, FileName = "CoopBossAFK" },
-    KeySystem = false,
-})
-local T = W:CreateTab("⚔️ Auto AFK", 4483362458)
-
--- ===== HELPERS =====
-local function fmt(s)
-    s = math.floor(s)
-    return string.format("%02d:%02d:%02d", math.floor(s/3600), math.floor((s%3600)/60), s%60)
+local function isShown(obj)
+    while obj and obj ~= gui do
+        if obj:IsA("GuiObject") and not obj.Visible then return false end
+        if obj:IsA("LayerCollector") and not obj.Enabled then return false end
+        obj = obj.Parent
+    end
+    return true
 end
 
 local function findBack()
     for _, o in ipairs(gui:GetDescendants()) do
-        if o:IsA("GuiButton") and o.Name == "Back" and o.Visible then
-            local c, ok = o, true
-            while c and c ~= gui do
-                if c:IsA("GuiObject") and not c.Visible then ok = false; break end
-                c = c.Parent
-            end
-            if ok then return o end
+        if o.Name == "Back" and o:IsA("GuiButton") and isShown(o) then
+            return o
         end
     end
 end
 
-local function fire(b)
-    -- 1) Gọi callback thật nếu có connection
-    if type(getconnections) == "function" then
-        for _, sig in ipairs({ b.Activated, b.MouseButton1Down, b.MouseButton1Click, b.MouseButton1Up }) do
-            local ok, cs = pcall(getconnections, sig)
-            if ok and cs and #cs > 0 then
-                for _, c in ipairs(cs) do pcall(function() c:Fire() end) end
-                return "connection"
+local function press(b)
+    if getconnections then
+        for _, sig in ipairs({ b.Activated, b.MouseButton1Click, b.MouseButton1Down, b.MouseButton1Up }) do
+            local good, list = pcall(getconnections, sig)
+            if good and list and #list > 0 then
+                for _, c in ipairs(list) do pcall(function() c:Fire() end) end
+                return
             end
         end
     end
-    -- 2) Fallback: click chuột thật, đã bù GuiInset
     local p, s = b.AbsolutePosition, b.AbsoluteSize
-    local x = math.floor(p.X + s.X / 2)
-    local y = math.floor(p.Y + s.Y / 2 - insetY())
+    local x = p.X + s.X / 2
+    local y = p.Y + s.Y / 2 + GuiService:GetGuiInset().Y
     VIM:SendMouseMoveEvent(x, y, game)
     task.wait(0.05)
     VIM:SendMouseButtonEvent(x, y, 0, true, game, 0)
     task.wait(0.06)
     VIM:SendMouseButtonEvent(x, y, 0, false, game, 0)
-    return string.format("click(%d,%d)", x, y)
 end
 
-local function cycle()
-    if not running or not remote then return end
-    pcall(function() remote:InvokeServer("withAI", curDiff) end)
-    task.wait(0.8)
-    if not running then return end
-    pcall(function() remote:InvokeServer("ready", true) end)
-    task.wait(1.0)
-    if not running then return end
+local function cycle(id)
+    local function active() return running and runId == id end
+    if not remote then return end
 
-    local t = 0
-    while t < 10 and running do
+    local good, err = pcall(function() remote:InvokeServer("withAI", curDiff) end)
+    if not good then warn("withAI lỗi:", err) return end
+    task.wait(0.8)
+    if not active() then return end
+
+    good, err = pcall(function() remote:InvokeServer("ready", true) end)
+    if not good then warn("ready lỗi:", err) return end
+
+    local deadline = os.clock() + BACK_TIMEOUT
+    while active() and os.clock() < deadline do
         local b = findBack()
         if b then
-            print("✔ Back:", b:GetFullName(), "|", fire(b))
-            break
+            press(b)
+            task.wait(1.5)
+            return
         end
-        task.wait(0.3)
-        t += 0.3
+        task.wait(0.5)
     end
-    task.wait(1.5)
 end
 
--- ===== ANTI-AFK (chuột trái vào vùng trống) =====
-local function getSafePoint()
-    local vp = workspace.CurrentCamera.ViewportSize
-    local iY = insetY()
-    local candidates = {
-        Vector2.new(20, 80),
-        Vector2.new(20, vp.Y - 30),
-        Vector2.new(vp.X - 30, vp.Y - 30),
-        Vector2.new(vp.X - 30, 80),
-        Vector2.new(vp.X / 2, vp.Y - 40),
-    }
-    for _, pt in ipairs(candidates) do
-        local absY = pt.Y + iY -- so với AbsolutePosition
-        local blocked = false
-        for _, o in ipairs(gui:GetDescendants()) do
-            if o:IsA("GuiButton") and o.Visible then
-                local p, s = o.AbsolutePosition, o.AbsoluteSize
-                if pt.X >= p.X and pt.X <= p.X + s.X
-                and absY >= p.Y and absY <= p.Y + s.Y then
-                    blocked = true; break
-                end
-            end
-        end
-        if not blocked then return pt end
-    end
-    return Vector2.new(20, 80)
-end
-
+-- Chỉ di chuột (không click) nên không bấm nhầm nút
+local flip = false
 local function antiAFK()
-    -- 1) Reset idle mặc định Roblox
     pcall(function()
         VU:CaptureController()
-        VU:ClickButton1(Vector2.new(20, 80))
+        VU:ClickButton2(Vector2.new())
     end)
-    -- 2) Click chuột trái thật vào vùng trống
-    local pt = getSafePoint()
+    flip = not flip
     pcall(function()
-        VIM:SendMouseMoveEvent(pt.X, pt.Y, game)
-        task.wait(0.04)
-        VIM:SendMouseButtonEvent(pt.X, pt.Y, 0, true, game, 0)
-        task.wait(0.06)
-        VIM:SendMouseButtonEvent(pt.X, pt.Y, 0, false, game, 0)
+        VIM:SendMouseMoveEvent(flip and 20 or 30, 80, game)
     end)
 end
 
-plr.Idled:Connect(function()
+table.insert(conns, plr.Idled:Connect(function()
     if running then antiAFK() end
-end)
+end))
 
--- ===== BẬT / TẮT =====
 local function setRun(v)
     if running == v then return end
     running = v
-    if v then
-        elapsed, startT = 0, os.clock()
-        nextAFK = os.clock() + 15
-        task.spawn(function()
-            while running do
-                pcall(cycle)
-                task.wait(0.5)
-            end
-        end)
-    end
+    runId += 1
+    if not v then return end
+    startT = os.clock()
+    local id = runId
+    task.spawn(function()
+        while running and runId == id do
+            local good, err = pcall(cycle, id)
+            if not good then warn("Lỗi vòng lặp:", err) end
+            task.wait(1)
+        end
+    end)
 end
 
--- ===== UI CONTROLS =====
-T:CreateToggle({
-    Name = "Bật Auto AFK",
-    CurrentValue = false,
-    Flag = "Auto",
-    Callback = setRun,
+local W = RF:CreateWindow({
+    Name = "FishHub - Anime Souls",
+    Theme = "Amethyst",
+    ToggleUIKeybind = "K",
+    ConfigurationSaving = { Enabled = true, FileName = "CoopBossAFK" },
 })
+local T = W:CreateTab("Auto AFK", 4483362458)
+
 T:CreateDropdown({
-    Name = "Chế độ Boss",
-    Options = diffs,
-    CurrentOption = curDiff,
-    Callback = function(o) curDiff = o; print("🎯 Chế độ:", curDiff) end,
+    Name = "Coop Boss Mode",
+    Options = { "NORMAL", "HARD", "NIGHTMARE", "HELL" },
+    CurrentOption = { curDiff },
+    Flag = "Diff",
+    Callback = function(o) curDiff = type(o) == "table" and o[1] or o end,
 })
-T:CreateButton({
-    Name = "↺ Reset thời gian",
-    Callback = function()
-        elapsed = 0
-        if running then startT = os.clock() end
-    end,
-})
+T:CreateToggle({ Name = "Bật Auto AFK", CurrentValue = false, Flag = "Auto", Callback = setRun })
+T:CreateButton({ Name = "Reset thời gian", Callback = function() startT = os.clock() end })
+local timerL = T:CreateLabel("00:00:00")
 
-local timerL = T:CreateLabel("⏱ 00:00:00")
-local afkL   = T:CreateLabel("🛡 Anti-AFK: Chờ")
-
--- ===== LOOP CẬP NHẬT =====
-HB:Connect(function()
-    if running then
-        elapsed = os.clock() - startT
-        if os.clock() >= nextAFK then
-            nextAFK = os.clock() + math.random(15, 25)
-            task.spawn(antiAFK)
+task.spawn(function()
+    local nextAFK = 0
+    while alive do
+        if running then
+            local s = math.floor(os.clock() - startT)
+            timerL:Set(string.format("%02d:%02d:%02d", s // 3600, s // 60 % 60, s % 60))
+            if os.clock() >= nextAFK then
+                nextAFK = os.clock() + math.random(30, 60)
+                antiAFK()
+            end
         end
+        task.wait(1)
     end
-    timerL:Set("⏱ " .. fmt(elapsed))
-    afkL:Set(running and "🛡 Anti-AFK: Đang bảo vệ" or "🛡 Anti-AFK: Chờ")
 end)
 
--- ===== DỪNG SCRIPT =====
-getgenv().AutoAFK_Stop = function()
-    running = false
+env.AutoAFK_Stop = function()
+    alive, running = false, false
+    for _, c in ipairs(conns) do c:Disconnect() end
     pcall(function() RF:Destroy() end)
 end
 
-print("👉 Sẵn sàng. Phím K để ẩn/hiện UI.")
+-- Tự chạy lại sau khi teleport/rejoin
+local queue = queue_on_teleport or (syn and syn.queue_on_teleport)
+if queue and not env.AutoAFK_Queued then
+    env.AutoAFK_Queued = true
+    queue(string.format([[
+        repeat task.wait() until game:IsLoaded()
+        task.wait(5)
+        loadstring(readfile(%q))()
+    ]], SCRIPT_FILE))
+end
+
+RF:LoadConfiguration()
