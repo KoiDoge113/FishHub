@@ -1,4 +1,4 @@
--- COOP BOSS AFK (lưu vào thư mục workspace của executor với tên coopboss.lua)
+-- COOP BOSS AFK (lưu vào thư mục workspace của executor với tên coopboss.txt)
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local VIM = game:GetService("VirtualInputManager")
@@ -24,6 +24,12 @@ local alive, running = true, false
 local runId, startT = 0, 0
 local curDiff = "NIGHTMARE"
 local conns = {}
+local rounds, roundL = 1, nil
+
+local function setRounds(n)
+    rounds = n
+    if roundL then roundL:Set("Round hiện tại: " .. n) end
+end
 local remote
 
 task.spawn(function()
@@ -87,6 +93,10 @@ local function cycle(id)
         if b then
             press(b)
             task.wait(1.5)
+            -- Chỉ tính khi nút Back đã đóng, tức là đã rời màn hình kết thúc
+            if active() and not (b.Parent and isShown(b)) then
+                setRounds(rounds + 1)
+            end
             return
         end
         task.wait(0.5)
@@ -114,6 +124,7 @@ local function setRun(v)
     if running == v then return end
     running = v
     runId += 1
+    setRounds(1)
     if not v then return end
     startT = os.clock()
     local id = runId
@@ -144,6 +155,7 @@ T:CreateDropdown({
 T:CreateToggle({ Name = "Bật Auto AFK", CurrentValue = false, Flag = "Auto", Callback = setRun })
 T:CreateButton({ Name = "Reset thời gian", Callback = function() startT = os.clock() end })
 local timerL = T:CreateLabel("00:00:00")
+roundL = T:CreateLabel("Round hiện tại: 1")
 
 task.spawn(function()
     local nextAFK = 0
