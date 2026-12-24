@@ -14,10 +14,10 @@ local BACK_TIMEOUT = 120 -- giây chờ nút Back, chỉnh theo thời gian mộ
 -- Dọn lần chạy trước
 if env.AutoAFK_Stop then pcall(env.AutoAFK_Stop) end
 
-local ok, WindUI = pcall(function()
-    return loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/download/1.6.66/main.lua"))()
+local ok, RF = pcall(function()
+    return loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 end)
-if not ok or not WindUI then warn("Không tải được WindUI:", WindUI) return end
+if not ok or not RF then warn("Không tải được Rayfield:", RF) return end
 
 local alive, running = true, false
 local runId, startT = 0, 0
@@ -27,7 +27,7 @@ local rounds, roundL = 1, nil
 
 local function setRounds(n)
     rounds = n
-    if roundL then roundL:SetTitle("Round hiện tại: " .. n) end
+    if roundL then roundL:Set("Round hiện tại: " .. n) end
 end
 local remote
 
@@ -135,19 +135,9 @@ table.insert(conns, plr.Idled:Connect(function()
     if running then antiAFK() end
 end))
 
-local HttpService = game:GetService("HttpService")
-local CONFIG = "FishHub_AnimeSouls.json"
-
-local function saveConfig()
-    pcall(function()
-        writefile(CONFIG, HttpService:JSONEncode({ diff = curDiff, auto = running }))
-    end)
-end
-
 local function setRun(v)
     if running == v then return end
     running = v
-    saveConfig()
     runId += 1
     setRounds(1)
     if not v then return end
@@ -162,20 +152,15 @@ local function setRun(v)
     end)
 end
 
-local saved = {}
-pcall(function() saved = HttpService:JSONDecode(readfile(CONFIG)) end)
-curDiff = saved.diff or curDiff
-
-local W = WindUI:CreateWindow({
-    Title = "FishHub - Anime Souls",
-    Folder = "FishHub",
-    Size = UDim2.fromOffset(500, 380),
-    Theme = "Dark",
+local W = RF:CreateWindow({
+    Name = "FishHub - Anime Souls",
+    Theme = "Amethyst",
+    ToggleUIKeybind = "K",
+    ConfigurationSaving = { Enabled = true, FileName = "CoopBossAFK" },
 })
-W:SetToggleKey(Enum.KeyCode.K)
-pcall(function() W:EditOpenButton({ Enabled = false }) end) -- dùng bubble riêng
+local T = W:CreateTab("Auto AFK", 4483362458)
 
--- Bubble: chạm để ẩn/hiện, giữ và kéo để di chuyển
+-- Bubble cho mobile: chạm để ẩn/hiện (giả lập phím K), giữ và kéo để di chuyển
 local bubbleGui = Instance.new("ScreenGui")
 bubbleGui.Name = "FishHubBubble"
 bubbleGui.ResetOnSpawn = false
@@ -189,13 +174,16 @@ bubble.BackgroundColor3 = Color3.fromRGB(122, 62, 150)
 bubble.Text = "🐟"
 bubble.TextSize = 26
 bubble.Parent = bubbleGui
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(1, 0)
-corner.Parent = bubble
+Instance.new("UICorner", bubble).CornerRadius = UDim.new(1, 0)
 
 local UIS = game:GetService("UserInputService")
-local dragInput, dragFrom, posFrom
-local moved = false
+local dragInput, dragFrom, posFrom, moved
+
+local function toggleUI()
+    VIM:SendKeyEvent(true, Enum.KeyCode.K, false, game)
+    task.wait(0.05)
+    VIM:SendKeyEvent(false, Enum.KeyCode.K, false, game)
+end
 
 bubble.InputBegan:Connect(function(input)
     local t = input.UserInputType
@@ -217,31 +205,28 @@ end))
 table.insert(conns, UIS.InputEnded:Connect(function(input)
     if input == dragInput then
         dragInput = nil
-        if not moved then W:Toggle() end
+        if not moved then toggleUI() end
     end
 end))
-local T = W:Tab({ Title = "Auto AFK", Icon = "swords" })
 
-T:Dropdown({
-    Title = "Coop Boss Mode",
-    Values = { "NORMAL", "HARD", "NIGHTMARE", "HELL" },
-    Value = curDiff,
-    Callback = function(o)
-        curDiff = type(o) == "table" and (o.Title or o[1]) or o
-        saveConfig()
-    end,
+T:CreateDropdown({
+    Name = "Coop Boss Mode",
+    Options = { "NORMAL", "HARD", "NIGHTMARE", "HELL" },
+    CurrentOption = { curDiff },
+    Flag = "Diff",
+    Callback = function(o) curDiff = type(o) == "table" and o[1] or o end,
 })
-T:Toggle({ Title = "Bật Auto AFK", Value = saved.auto == true, Callback = setRun })
-T:Button({ Title = "Reset thời gian", Callback = function() startT = os.clock() end })
-local timerL = T:Paragraph({ Title = "00:00:00" })
-roundL = T:Paragraph({ Title = "Round hiện tại: 1" })
+T:CreateToggle({ Name = "Bật Auto AFK", CurrentValue = false, Flag = "Auto", Callback = setRun })
+T:CreateButton({ Name = "Reset thời gian", Callback = function() startT = os.clock() end })
+local timerL = T:CreateLabel("00:00:00")
+roundL = T:CreateLabel("Round hiện tại: 1")
 
 task.spawn(function()
     local nextAFK = 0
     while alive do
         if running then
             local s = math.floor(os.clock() - startT)
-            timerL:SetTitle(string.format("%02d:%02d:%02d", s // 3600, s // 60 % 60, s % 60))
+            timerL:Set(string.format("%02d:%02d:%02d", s // 3600, s // 60 % 60, s % 60))
             if os.clock() >= nextAFK then
                 nextAFK = os.clock() + math.random(30, 60)
                 antiAFK()
@@ -254,7 +239,7 @@ end)
 env.AutoAFK_Stop = function()
     alive, running = false, false
     for _, c in ipairs(conns) do c:Disconnect() end
-    pcall(function() W:Destroy() end)
+    pcall(function() RF:Destroy() end)
     bubbleGui:Destroy()
 end
 
@@ -269,4 +254,4 @@ if queue and not env.AutoAFK_Queued then
     ]])
 end
 
-setRun(saved.auto == true)
+RF:LoadConfiguration()
