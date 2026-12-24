@@ -59,7 +59,7 @@ local W = RF:CreateWindow({
     ConfigurationSaving = {Enabled = true, FileName = "CoopBossAFK"},
     KeySystem = false,
 })
-local T = W:CreateTab("⚔️ Auto AFK", 4483362458)
+local T = W:CreateTab("FishHub - Anime Souls", 4483362458)
 
 local function fmt(s)
     s = math.floor(s)
@@ -155,12 +155,12 @@ end
 
 T:CreateToggle({Name = "Bật Auto AFK", CurrentValue = false, Flag = "Auto", Callback = setRun})
 T:CreateDropdown({Name = "Chế độ", Options = diffs, CurrentOption = curDiff, Callback = function(o) curDiff = o end})
-T:CreateButton({Name = "↺ Reset giờ", Callback = function()
+T:CreateButton({Name = "Reset giờ", Callback = function()
     elapsed = 0
     if running then startT = os.clock() end
 end})
-local timerL = T:CreateLabel("⏱ 00:00:00")
-local afkL = T:CreateLabel("🛡 Anti-AFK: Chờ")
+local timerL = T:CreateLabel("00:00:00")
+local afkL = T:CreateLabel("Anti-AFK: Off")
 
 plr.Idled:Connect(function()
     if running then antiAFK() end
@@ -175,7 +175,7 @@ HB:Connect(function()
         end
     end
     timerL:Set("⏱ " .. fmt(elapsed))
-    afkL:Set(running and "🛡 Anti-AFK: Bảo vệ" or "🛡 Anti-AFK: Chờ")
+    afkL:Set(running and "Anti-AFK: On" or "Anti-AFK: Off")
 end)
 
 getgenv().AutoAFK_Stop = function()
@@ -183,4 +183,4 @@ getgenv().AutoAFK_Stop = function()
     pcall(function() RF:Destroy() end)
 end
 
-print("👉 Sẵn sàng. Bấm K để ẩn/hiện UI.")
+print("Sẵn sàng. Bấm K để ẩn/hiện UI.")
