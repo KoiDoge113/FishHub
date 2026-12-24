@@ -52,14 +52,14 @@ task.spawn(function()
 end)
 
 local W = RF:CreateWindow({
-    Name = "Coop Boss AFK",
+    Name = "FishHub - Anime Souls",
     Icon = 0,
     Theme = "Amethyst",
     ToggleUIKeybind = "K",
     ConfigurationSaving = {Enabled = true, FileName = "CoopBossAFK"},
     KeySystem = false,
 })
-local T = W:CreateTab("FishHub - Anime Souls", 4483362458)
+local T = W:CreateTab("Auto Coop Boss", 4483362458)
 
 local function fmt(s)
     s = math.floor(s)
