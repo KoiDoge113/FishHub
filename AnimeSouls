@@ -14,10 +14,10 @@ local BACK_TIMEOUT = 120 -- giây chờ nút Back, chỉnh theo thời gian mộ
 -- Dọn lần chạy trước
 if env.AutoAFK_Stop then pcall(env.AutoAFK_Stop) end
 
-local ok, RF = pcall(function()
-    return loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
+local ok, WindUI = pcall(function()
+    return loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/download/1.6.66/main.lua"))()
 end)
-if not ok or not RF then warn("Không tải được Rayfield:", RF) return end
+if not ok or not WindUI then warn("Không tải được WindUI:", WindUI) return end
 
 local alive, running = true, false
 local runId, startT = 0, 0
@@ -27,7 +27,7 @@ local rounds, roundL = 1, nil
 
 local function setRounds(n)
     rounds = n
-    if roundL then roundL:Set("Round hiện tại: " .. n) end
+    if roundL then roundL:SetTitle("Round hiện tại: " .. n) end
 end
 local remote
 
@@ -135,9 +135,19 @@ table.insert(conns, plr.Idled:Connect(function()
     if running then antiAFK() end
 end))
 
+local HttpService = game:GetService("HttpService")
+local CONFIG = "FishHub_AnimeSouls.json"
+
+local function saveConfig()
+    pcall(function()
+        writefile(CONFIG, HttpService:JSONEncode({ diff = curDiff, auto = running }))
+    end)
+end
+
 local function setRun(v)
     if running == v then return end
     running = v
+    saveConfig()
     runId += 1
     setRounds(1)
     if not v then return end
@@ -152,32 +162,39 @@ local function setRun(v)
     end)
 end
 
-local W = RF:CreateWindow({
-    Name = "FishHub - Anime Souls",
-    Theme = "Amethyst",
-    ToggleUIKeybind = "K",
-    ConfigurationSaving = { Enabled = true, FileName = "CoopBossAFK" },
-})
-local T = W:CreateTab("Auto AFK", 4483362458)
+local saved = {}
+pcall(function() saved = HttpService:JSONDecode(readfile(CONFIG)) end)
+curDiff = saved.diff or curDiff
 
-T:CreateDropdown({
-    Name = "Coop Boss Mode",
-    Options = { "NORMAL", "HARD", "NIGHTMARE", "HELL" },
-    CurrentOption = { curDiff },
-    Flag = "Diff",
-    Callback = function(o) curDiff = type(o) == "table" and o[1] or o end,
+local W = WindUI:CreateWindow({
+    Title = "FishHub - Anime Souls",
+    Folder = "FishHub",
+    Size = UDim2.fromOffset(500, 380),
+    Theme = "Dark",
 })
-T:CreateToggle({ Name = "Bật Auto AFK", CurrentValue = false, Flag = "Auto", Callback = setRun })
-T:CreateButton({ Name = "Reset thời gian", Callback = function() startT = os.clock() end })
-local timerL = T:CreateLabel("00:00:00")
-roundL = T:CreateLabel("Round hiện tại: 1")
+W:SetToggleKey(Enum.KeyCode.K)
+local T = W:Tab({ Title = "Auto AFK", Icon = "swords" })
+
+T:Dropdown({
+    Title = "Coop Boss Mode",
+    Values = { "NORMAL", "HARD", "NIGHTMARE", "HELL" },
+    Value = curDiff,
+    Callback = function(o)
+        curDiff = type(o) == "table" and (o.Title or o[1]) or o
+        saveConfig()
+    end,
+})
+T:Toggle({ Title = "Bật Auto AFK", Value = saved.auto == true, Callback = setRun })
+T:Button({ Title = "Reset thời gian", Callback = function() startT = os.clock() end })
+local timerL = T:Paragraph({ Title = "00:00:00" })
+roundL = T:Paragraph({ Title = "Round hiện tại: 1" })
 
 task.spawn(function()
     local nextAFK = 0
     while alive do
         if running then
             local s = math.floor(os.clock() - startT)
-            timerL:Set(string.format("%02d:%02d:%02d", s // 3600, s // 60 % 60, s % 60))
+            timerL:SetTitle(string.format("%02d:%02d:%02d", s // 3600, s // 60 % 60, s % 60))
             if os.clock() >= nextAFK then
                 nextAFK = os.clock() + math.random(30, 60)
                 antiAFK()
@@ -190,7 +207,7 @@ end)
 env.AutoAFK_Stop = function()
     alive, running = false, false
     for _, c in ipairs(conns) do c:Disconnect() end
-    pcall(function() RF:Destroy() end)
+    pcall(function() W:Destroy() end)
 end
 
 -- Tự chạy lại sau khi teleport/rejoin
@@ -204,4 +221,4 @@ if queue and not env.AutoAFK_Queued then
     ]])
 end
 
-RF:LoadConfiguration()
+setRun(saved.auto == true)
