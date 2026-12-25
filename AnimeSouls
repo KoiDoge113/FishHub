@@ -38,11 +38,12 @@ task.spawn(function()
 end)
 
 -- ===== AUTO GUARD / AUTO ULT =====
-local GUARD_EARLY = 0.15 -- bấm sớm hơn lúc đòn chạm (giây), chưa gồm ping
+local GUARD_EARLY = 0.12 -- bấm sớm hơn lúc đòn chạm (giây), chưa gồm ping
 local autoGuard, autoUlt = true, true
 local bossEvent
 local sig, window, inFight, canGuard = nil, 0.6, false, false
 local lastUlt = 0
+local lastGuard = 0
 
 -- EXTREME: đọc sigil theo đúng thứ tự trước khi Guard
 local sigilRun = 0
@@ -90,7 +91,8 @@ local function onSnap(kind, data)
     if not new then return end
     local impact = os.clock() + (new.left or new.windup or 2)
     if sig and sig.id == new.id then
-        if math.abs(impact - sig.impact) > 0.12 then
+        -- Đã qua nhịp đầu thì giữ nguyên mốc, để các nhịp sau không bị xê dịch
+        if sig.nextBeat == 1 and math.abs(impact - sig.impact) > 0.12 then
             sig.impact += (impact - sig.impact) * 0.5
         end
         return
@@ -115,12 +117,15 @@ table.insert(conns, game:GetService("RunService").Heartbeat:Connect(function()
     if not (sig and inFight) then return end
     local offset = sig.beats[sig.nextBeat]
     if not offset then return end
-    local lead = math.min(GUARD_EARLY + plr:GetNetworkPing(), window * 0.7)
+    local lead = GUARD_EARLY + plr:GetNetworkPing()
     local left = sig.impact + offset - os.clock()
     if left > lead then return end
+    -- Còn hồi chiêu thì chờ (bấm muộn hơn một chút), miễn là đòn chưa chạm quá lâu
+    if os.clock() - lastGuard < window + 0.21 and left > -0.05 then return end
     local i = sig.nextBeat
     sig.nextBeat += 1
     if autoGuard and canGuard and not sig.feint and not sig.skip[i] and left > -0.1 then
+        lastGuard = os.clock()
         bossEvent:FireServer("guard")
     end
 end))
