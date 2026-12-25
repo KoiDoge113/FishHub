@@ -37,6 +37,94 @@ task.spawn(function()
     if not remote then warn("Không tìm thấy CoopBossCall") end
 end)
 
+-- ===== AUTO GUARD / AUTO ULT =====
+local GUARD_EARLY = 0.15 -- bấm sớm hơn lúc đòn chạm (giây), chưa gồm ping
+local autoGuard, autoUlt = true, true
+local bossEvent
+local sig, window, inFight, canGuard = nil, 0.6, false, false
+local lastUlt = 0
+
+-- EXTREME: đọc sigil theo đúng thứ tự trước khi Guard
+local sigilRun = 0
+local function readSigils(data)
+    local list = {}
+    for _, x in pairs(type(data) == "table" and data.list or {}) do
+        if type(x) == "table" and x.id and x.n then table.insert(list, x) end
+    end
+    table.sort(list, function(a, b) return a.n < b.n end)
+    sigilRun += 1
+    local run = sigilRun
+    task.wait(0.25) -- game không nhận nếu đọc quá nhanh
+    for _, x in ipairs(list) do
+        if run ~= sigilRun or not autoGuard or env.AutoAFK_Stopped == conns then return end
+        bossEvent:FireServer("read", x.id)
+        task.wait(0.22)
+    end
+end
+
+local function onSnap(kind, data)
+    if kind == "sigils" then
+        if autoGuard then task.spawn(readSigils, data) end
+        return
+    end
+    if kind == "end" then sig, inFight = nil, false return end
+    if kind ~= "snap" or type(data) ~= "table" then return end
+    inFight = data.phase == "fight"
+    window = data.window or 0.6
+
+    local ultReady = false
+    canGuard = false
+    for _, seat in pairs(data.seats or {}) do
+        if (seat.uid == plr.UserId or seat.link == plr.UserId) and not seat.down then
+            canGuard = true
+            local en = seat.en or 0
+            if en >= 100 then ultReady = true end
+        end
+    end
+    if autoUlt and inFight and ultReady and os.clock() - lastUlt > 1 then
+        lastUlt = os.clock()
+        bossEvent:FireServer("ult")
+    end
+
+    local new = data.boss and data.boss.sig
+    if not new then return end
+    local impact = os.clock() + (new.left or new.windup or 2)
+    if sig and sig.id == new.id then
+        if math.abs(impact - sig.impact) > 0.12 then
+            sig.impact += (impact - sig.impact) * 0.5
+        end
+        return
+    end
+    local skip = {} -- nhịp giả (màu tím) thì không đỡ
+    for _, i in ipairs(type(new.fb) == "table" and new.fb or {}) do skip[i] = true end
+    sig = {
+        id = new.id, impact = impact, feint = new.feint, skip = skip,
+        beats = new.beats or { 0 }, nextBeat = 1,
+    }
+end
+
+task.spawn(function()
+    local folder = RS:WaitForChild("Remotes", 30)
+    bossEvent = folder and folder:WaitForChild("CoopBoss", 30)
+    if not bossEvent then warn("Không tìm thấy remote CoopBoss") return end
+    if env.AutoAFK_Stopped == conns then return end
+    table.insert(conns, bossEvent.OnClientEvent:Connect(onSnap))
+end)
+
+table.insert(conns, game:GetService("RunService").Heartbeat:Connect(function()
+    if not (sig and inFight) then return end
+    local offset = sig.beats[sig.nextBeat]
+    if not offset then return end
+    local lead = math.min(GUARD_EARLY + plr:GetNetworkPing(), window * 0.7)
+    local left = sig.impact + offset - os.clock()
+    if left > lead then return end
+    local i = sig.nextBeat
+    sig.nextBeat += 1
+    if autoGuard and canGuard and not sig.feint and not sig.skip[i] and left > -0.1 then
+        bossEvent:FireServer("guard")
+    end
+end))
+
 local function isShown(obj)
     while obj and obj ~= gui do
         if obj:IsA("GuiObject") and not obj.Visible then return false end
@@ -74,36 +162,61 @@ local function press(b)
     VIM:SendMouseButtonEvent(x, y, 0, false, game, 0)
 end
 
--- Gửi true nên không bao giờ tắt nhầm Auto
-local function enableAuto()
-    local folder = RS:FindFirstChild("Remotes")
-    local r = folder and folder:FindFirstChild("CoopBoss")
-    if r then
-        r:FireServer("auto", true)
-    else
-        warn("Không tìm thấy remote CoopBoss")
+local hellNotified = false
+
+-- HELL hết 15 lượt/ngày thì đánh NIGHTMARE, có lượt lại thì tự về HELL
+local function pickDiff()
+    if curDiff ~= "HELL" then return curDiff end
+    local good, info = pcall(function() return remote:InvokeServer("info") end)
+    if not good or type(info) ~= "table" or type(info.hellLeft) ~= "number" then
+        warn("Không đọc được số lượt HELL")
+        return "HELL"
     end
+    if info.hellLeft > 0 then
+        hellNotified = false
+        return "HELL"
+    end
+    if not hellNotified then
+        hellNotified = true
+        RF:Notify({ Title = "Hết lượt HELL", Content = "Chuyển sang NIGHTMARE", Duration = 6 })
+    end
+    return "NIGHTMARE"
 end
 
 local function cycle(id)
     local function active() return running and runId == id end
     if not remote then return end
 
-    local good, err = pcall(function() remote:InvokeServer("withAI", curDiff) end)
-    if not good then warn("withAI lỗi:", err) return end
+    local diff = pickDiff()
+    if not active() then return end
+
+    local good, err
+    if diff == "EXTREME" then
+        -- Không có AI, bắt đầu solo; số lượt mỗi ngày có hạn
+        local res
+        good, res = pcall(function() return remote:InvokeServer("startNow", "EXTREME") end)
+        if not good then warn("startNow lỗi:", res) return end
+        if type(res) == "table" and res.ok == false then
+            warn("Không vào được EXTREME:", tostring(res.msg))
+            task.wait(30)
+            return
+        end
+    else
+        good, err = pcall(function() remote:InvokeServer("withAI", diff) end)
+        if not good then warn("withAI lỗi:", err) return end
+    end
     task.wait(0.8)
     if not active() then return end
 
     good, err = pcall(function() remote:InvokeServer("ready", true) end)
     if not good then warn("ready lỗi:", err) return end
 
-    local deadline = os.clock() + BACK_TIMEOUT
-    local nextAuto = os.clock() + 2 -- chờ trận bắt đầu
+    local deadline = os.clock() + ((diff == "EXTREME" or diff == "HELL") and 600 or BACK_TIMEOUT)
+    -- Tắt Auto của game để không chồng với Auto Guard / Ult của script
+    task.delay(2, function()
+        if active() and bossEvent then bossEvent:FireServer("auto", false) end
+    end)
     while active() and os.clock() < deadline do
-        if os.clock() >= nextAuto then
-            nextAuto = os.clock() + 5
-            enableAuto()
-        end
         local b = findBack()
         if b then
             press(b)
@@ -211,13 +324,15 @@ end))
 
 T:CreateDropdown({
     Name = "Coop Boss Mode",
-    Options = { "NORMAL", "HARD", "NIGHTMARE", "HELL" },
+    Options = { "NORMAL", "HARD", "NIGHTMARE", "HELL", "EXTREME" },
     CurrentOption = { curDiff },
     Flag = "Diff",
     Callback = function(o) curDiff = type(o) == "table" and o[1] or o end,
 })
 T:CreateToggle({ Name = "Bật Auto AFK", CurrentValue = false, Flag = "Auto", Callback = setRun })
 T:CreateButton({ Name = "Reset thời gian", Callback = function() startT = os.clock() end })
+T:CreateToggle({ Name = "Auto Guard", CurrentValue = true, Flag = "Guard", Callback = function(v) autoGuard = v end })
+T:CreateToggle({ Name = "Auto Ult (100%)", CurrentValue = true, Flag = "Ult", Callback = function(v) autoUlt = v end })
 local timerL = T:CreateLabel("00:00:00")
 roundL = T:CreateLabel("Round hiện tại: 1")
 
@@ -237,6 +352,7 @@ task.spawn(function()
 end)
 
 env.AutoAFK_Stop = function()
+    env.AutoAFK_Stopped = conns
     alive, running = false, false
     for _, c in ipairs(conns) do c:Disconnect() end
     pcall(function() RF:Destroy() end)
